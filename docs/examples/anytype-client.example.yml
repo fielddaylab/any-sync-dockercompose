@@ -1,0 +1,66 @@
+# =============================================================================
+# anytype-client.example.yml — SANITIZED STRUCTURAL SKELETON
+# =============================================================================
+# This is a structural example only. Do NOT use this file to connect a client:
+# every peerId and every address below is a placeholder.
+#
+# The real client config (with live peerIds and addresses) lives at
+#   /home/watson/anytype-client.yml  on host fddatateam
+# and is distributed out-of-band over the team's secure channel.
+# Never post the real file in chat, tickets, or this repository.
+#
+# The ONLY real value in this file is the networkId (it is not secret).
+# See docs/client-onboarding.md for the full onboarding guide.
+#
+# Structure: a top-level `id`, the `networkId`, and a `nodes` list. Each node
+# entry has `addresses` (plain TCP and quic:// UDP), a `peerId`, and `types`.
+# Our stack has 6 nodes:
+#   - 3 document sync nodes   (types: tree)
+#   - 1 coordinator           (types: coordinator)
+#   - 1 filenode              (types: file)
+#   - 1 consensus node        (types: consensus)
+# =============================================================================
+
+id: <network-id>
+networkId: N6x2JWnCWsd4KBUdkwbXtqv67qnVyu6MuLin6gCZwfnrTFVr
+nodes:
+  # --- document sync nodes (any-sync-node-1/2/3) ---------------------------
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <sync-node-1-peer-id>
+    types:
+      - tree
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <sync-node-2-peer-id>
+    types:
+      - tree
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <sync-node-3-peer-id>
+    types:
+      - tree
+  # --- coordinator ----------------------------------------------------------
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <coordinator-peer-id>
+    types:
+      - coordinator
+  # --- filenode (file storage) ----------------------------------------------
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <filenode-peer-id>
+    types:
+      - file
+  # --- consensus node --------------------------------------------------------
+  - addresses:
+      - <host>:<port>
+      - quic://<host>:<quic-port>
+    peerId: <consensus-node-peer-id>
+    types:
+      - consensus

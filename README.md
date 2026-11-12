@@ -112,6 +112,7 @@ Full guides are in the [Wiki](../../wiki):
 - [Configuration](../../wiki/Configuration)
 - [Upgrade Guide](../../wiki/Upgrade-Guide)
 - [Anytype CLI](../../wiki/Anytype-cli)
+- [Client onboarding (joining this network with an Anytype client)](docs/client-onboarding.md)
 
 ## Contribution
 
