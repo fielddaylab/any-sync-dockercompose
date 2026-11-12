@@ -1,0 +1,47 @@
+# any-sync staging stack — systemd unit template.
+#
+# Values below are the defaults for host fddatateam (stack dir
+# /home/watson/anytype-staging, docker at /usr/bin/docker).
+# ops/systemd/install.sh rewrites the stack dir, docker binary and (for
+# --user installs) the [Install] section at install time. See
+# ops/systemd/README.md for operator notes.
+#
+# Design notes:
+# - Type=oneshot + RemainAfterExit=yes: the unit brings the compose stack
+#   up and then stays "active"; the containers themselves keep running.
+# - ExecStop uses `compose stop` (never `down`): stopping the unit can
+#   never remove containers, networks or volumes.
+# - No --pull, no --remove-orphans: boot start must not pull images or
+#   touch services that are not part of the current compose file.
+# - RequiresMountsFor= guards the "project dir unmounted" case: if the
+#   stack dir is a real mount point, the unit waits for it; if it is a
+#   plain path, the directive is a harmless no-op.
+# - StartLimit*: if the unit keeps failing (e.g. missing mount), systemd
+#   stops retrying after 5 attempts within 300s; journalctl -u
+#   anytype-staging shows why.
+
+[Unit]
+Description=Anytype any-sync staging stack (docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/home/watson/anytype-staging
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/watson/anytype-staging
+EnvironmentFile=-/home/watson/anytype-staging/.env
+ExecStartPre=/usr/bin/docker compose config -q
+ExecStart=/usr/bin/docker compose up -d
+ExecStop=/usr/bin/docker compose stop
+ExecReload=/usr/bin/docker compose up -d
+TimeoutStartSec=600
+TimeoutStopSec=180
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
