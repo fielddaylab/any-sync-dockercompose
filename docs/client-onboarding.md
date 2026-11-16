@@ -37,7 +37,7 @@ The **Anytype public (production) network has a DIFFERENT networkId**:
 Source for the public networkId: the default node config bundled with the official
 Anytype client core, [`core/anytype/config/nodes/production.yml` in
 anyproto/anytype-heart](https://github.com/anyproto/anytype-heart/blob/main/core/anytype/config/nodes/production.yml)
-(last updated 2024-04-10, commit `7ee4293`). **Checked 2026-11-12.** If the two
+(last updated 2024-04-10, commit `7ee4293`). **Checked 2026-11-16.** If the two
 values ever change, re-verify before onboarding anyone.
 
 Why the distinction matters: an identity (your 12-word key) syncs to **one network
@@ -54,19 +54,29 @@ This is what lets you visually confirm you are on the right network (see
    2023-12-07, [anytype-ts PR #394](https://github.com/anyproto/anytype-ts/pull/394));
    **v0.37.0 (2023-12-22) is the first stable release that ships it** — v0.36.0
    (2023-11-21) predates it (verified against the GitHub release history on
-   2026-11-12). The current stable line is much newer; just use a recent build from
+   2026-11-16). The current stable line is much newer; just use a recent build from
    the [official download page](https://download.anytype.io/).
-2. **Network reachability from the client device to the node host.** The client must
-   be able to reach `fddatateam` on the node ports. The staged config listens on:
-   - TCP ports **8030–8035** (sync nodes 1–3, coordinator, filenode, consensus)
-   - QUIC (UDP) ports **8050–8055** (same nodes)
+2. **Network reachability from the client device to the node host.** The client
+   must be able to reach `fddatateam` on the node ports. This stack exposes one
+   TCP port and one QUIC (UDP) port per node; defaults (see
+   [`.env.example`](../.env.example)):
+   - TCP ports **1001–1006** (sync nodes 1–3, coordinator, filenode, consensus)
+   - QUIC (UDP) ports **1011–1016** (same nodes)
 
-   Quick reachability check **from the device that will run the client**:
+   The authoritative values are the ones in the real `client.yml` (what the
+   client actually dials) and in the node host's `.env`
+   (`ANY_SYNC_*_PORT` / `ANY_SYNC_*_QUIC_PORT`) — check there if your port
+   assignment differs from the defaults.
+
+   Quick reachability check **from the device that will run the client** (the
+   official self-host docs loop; run it on the node host next to `.env`, or
+   from the client device after substituting the values from `client.yml`):
 
    ```bash
-   # replace <host> with the external address from the real client.yml
-   for p in 8030 8031 8032 8033 8034 8035; do nc -vz -w 3 <host> $p; done
+   set -a; . ./.env; set +a; for p in $ANY_SYNC_NODE_1_PORT $ANY_SYNC_NODE_2_PORT $ANY_SYNC_NODE_3_PORT $ANY_SYNC_COORDINATOR_PORT $ANY_SYNC_FILENODE_PORT $ANY_SYNC_CONSENSUSNODE_PORT; do nc -vz -w 3 "$EXTERNAL_LISTEN_HOSTS" "$p"; done
    ```
+
+   Every port must report **succeeded**.
 
    > [!WARNING]
    > **Off-host testing is GATED ON card D1 (firewall).** Until the D1 firewall
@@ -139,7 +149,7 @@ Run/confirm all of the following **before** uploading the file into any client:
 UI labels below are **as of Anytype v0.57.7** (latest stable, released 2026-11-03)
 and were verified against the official
 [Self-host](https://doc.anytype.io/anytype/data/sync-and-backup/self-host)
-documentation on **2026-11-12**. If your build's wording differs slightly, trust
+documentation on **2026-11-16**. If your build's wording differs slightly, trust
 your build's labels but keep the same flow.
 
 **When:** these steps happen **before** creating or logging into any vault — on the
@@ -164,7 +174,7 @@ your build's labels but keep the same flow.
 **Where Anytype stores its local state on desktop** (needed for the
 [reset section](#7-resetting-switching-back-and-full-reset)). Official docs
 ([FAQ — "Where is Anytype installed?"](https://doc.anytype.io/anytype/resources/faq),
-checked 2026-11-12):
+checked 2026-11-16):
 
 | OS | Default path |
 |---|---|
@@ -190,7 +200,7 @@ the standard app/work directories that contain it.
 
 Same UI facts as §4: labels **as of Anytype v0.57.7**, verified against the official
 [Self-host](https://doc.anytype.io/anytype/data/sync-and-backup/self-host)
-documentation on **2026-11-12**.
+documentation on **2026-11-16**.
 
 **Get `client.yml` onto the device first** (the app needs the file locally to upload
 it):
@@ -211,7 +221,7 @@ it):
 5. **Create a new identity** (recommended — see the tip in §4) or log in with an
    existing key.
 
-**Where the data lives on mobile** (official FAQ, checked 2026-11-12): the app
+**Where the data lives on mobile** (official FAQ, checked 2026-11-16): the app
 directory is in the **protected app-data folder, not accessible by the user** —
 on Android the package is `io.anytype.app` (cache under `/data/app/...`), on iOS it
 is the standard OS-managed sandbox install path. In practice this means: **there is
@@ -257,7 +267,7 @@ last two are for proof.
 
 This only re-points the client; nothing is deleted.
 
-- **Desktop** (official steps, checked 2026-11-12):
+- **Desktop** (official steps, checked 2026-11-16):
   1. Log out from your current identity.
   2. On the onboarding screen, click the **gear icon** in the top right corner.
   3. In the **"Network"** field, choose the **"Anytype"** option.
@@ -285,7 +295,7 @@ getting rid of all local copies).
 > wiping. Vaults on the public network recover normally from the public network.
 
 **Desktop** — quit the app, then remove its data directory (paths from §4;
-verified against the official FAQ, 2026-11-12):
+verified against the official FAQ, 2026-11-16):
 
 ```bash
 # macOS
@@ -344,7 +354,7 @@ the new file. Treat this as a last resort and announce it before running it.
 - Official Anytype docs — [FAQ](https://doc.anytype.io/anytype/resources/faq) (per-OS install/data paths)
 - Official Anytype docs — [Install](https://doc.anytype.io/anytype/getting-started/install)
 - Anytype client downloads: <https://download.anytype.io/>
-- Public network default config (source of the public networkId, checked 2026-11-12):
+- Public network default config (source of the public networkId, checked 2026-11-16):
   [`anyproto/anytype-heart` — `core/anytype/config/nodes/production.yml`](https://github.com/anyproto/anytype-heart/blob/main/core/anytype/config/nodes/production.yml)
 - This repository — [README](../README.md) (stack operation, `make` targets),
   [`.env.example`](../.env.example) (node ports)
