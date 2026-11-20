@@ -28,7 +28,8 @@ Our network:
 | Staged config file | `/home/watson/anytype-client.yml` on host `fddatateam` |
 | Node host | `fddatateam` (external IP/hostname — see the real `client.yml`) |
 
-The **Anytype public (production) network has a DIFFERENT networkId**:
+The **Anytype public (production) network has a DIFFERENT networkId** — if a
+client ever shows this value, it is on the public network, not ours:
 
 | | Value |
 |---|---|
@@ -37,7 +38,7 @@ The **Anytype public (production) network has a DIFFERENT networkId**:
 Source for the public networkId: the default node config bundled with the official
 Anytype client core, [`core/anytype/config/nodes/production.yml` in
 anyproto/anytype-heart](https://github.com/anyproto/anytype-heart/blob/main/core/anytype/config/nodes/production.yml)
-(last updated 2024-04-10, commit `7ee4293`). **Checked 2026-11-16.** If the two
+(last updated 2026-11-10, commit `c489445`). **Checked 2026-11-20.** If the two
 values ever change, re-verify before onboarding anyone.
 
 Why the distinction matters: an identity (your 12-word key) syncs to **one network
@@ -176,17 +177,24 @@ your build's labels but keep the same flow.
 ([FAQ — "Where is Anytype installed?"](https://doc.anytype.io/anytype/resources/faq),
 checked 2026-11-16):
 
-| OS | Default path |
+| OS | App data directory (local state / DB) |
 |---|---|
 | macOS | `~/Library/Application Support/anytype` |
-| Windows | `C:\Users\<username>\Appdata\Local\Programs\anytype` |
+| Windows | `%APPDATA%\anytype` (i.e. `C:\Users\<username>\AppData\Roaming\anytype`) |
 | Linux | `~/.config/anytype` |
+
+> [!NOTE]
+> On Windows the **installed program files** live under
+> `C:\Users\<username>\Appdata\Local\Programs\anytype` — that is the *app
+> binary*, not your data. Only the `%APPDATA%\anytype` directory above holds the
+> local state.
 
 The in-app location of your **Vault data** (objects, encrypted blocks, files,
 indexes) can be inspected or changed at any time under
 **Settings → Vault → Data Management → Data Location**
 ([official docs](https://doc.anytype.io/anytype/data/storage)); the paths above are
-the standard app/work directories that contain it.
+the standard app data directories, with the Vault data inside them (unless you
+moved the Data Location).
 
 **Troubleshooting (from the official Self-host docs):** if you see a red symbol,
 "Error", or a grey "offline" indicator after connecting:
@@ -305,17 +313,18 @@ rm -rf "$HOME/.config/anytype"
 ```
 
 On Windows: close the app, then delete
-`C:\Users\<username>\Appdata\Local\Programs\anytype` (or move it aside first if you
-want a safety copy). Then relaunch Anytype — you land back on the onboarding screen
-and choose the network again. (If you ever moved the Vault Data Location in-app,
-check **Settings → Vault → Data Management → Data Location** *before* wiping, so
-you delete the right folder.)
+`%APPDATA%\anytype` (i.e. `C:\Users\<username>\AppData\Roaming\anytype`) — or
+move it aside first if you want a safety copy. Then relaunch Anytype — you land
+back on the onboarding screen and choose the network again. (If you ever moved
+the Vault Data Location in-app, check **Settings → Vault → Data Management → Data
+Location** *before* wiping, so you delete the right folder.)
 
 **Mobile** — delete the app (its sandbox data is removed with it):
 
 - **iOS:** Settings → General → iPhone Storage → Anytype → **Delete App**
   (or long-press the app icon → Delete App).
-- **Android:** Settings → Apps → Anytype → **Clear data** (softer) or **Uninstall**.
+- **Android:** Settings → Apps → Anytype (package `io.anytype.app`) → **Clear data**
+  (softer) or **Uninstall**.
 
 Then reinstall/reopen and go through §4/§5 again.
 
