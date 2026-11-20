@@ -26,7 +26,7 @@
 
 set -euo pipefail
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'; }
 
 ARCHIVE=""
 TARGET=""
@@ -66,7 +66,7 @@ if [[ "$NO_VERIFY" != 1 ]]; then
         die 1 "no checksum file $SUMFILE — restore refused (use --no-verify only for a known-good archive)"
     fi
     log "verifying checksum..."
-    if ! (cd -- "$(dirname -- "$ARCHIVE")" && sha256sum -c --status -- "$(basename -- "$ARCHIVE")" < "$(basename -- "$SUMFILE")"); then
+    if ! (cd -- "$(dirname -- "$ARCHIVE")" && sha256sum -c --status -- "$(basename -- "$SUMFILE")"); then
         die 1 "checksum MISMATCH for $ARCHIVE — archive is corrupt or was modified; refusing to restore"
     fi
     log "checksum ok"
@@ -74,24 +74,43 @@ else
     warn "--no-verify: restoring WITHOUT checksum verification"
 fi
 
+case "$ARCHIVE" in
+    *.tar.zst) TAR_FLAGS=(--zstd) ;;
+    *.tar.gz)  TAR_FLAGS=(--gzip) ;;
+    *)         die 1 "unsupported archive — expected *.tar.zst or *.tar.gz: $ARCHIVE" ;;
+esac
+
 log "checking archive contents (MANIFEST.txt)..."
-if ! tar -tf "$ARCHIVE" 2>/dev/null | grep -qx 'MANIFEST.txt'; then
+if ! tar "${TAR_FLAGS[@]}" -tf "$ARCHIVE" 2>/dev/null | grep -qx 'MANIFEST.txt'; then
     die 1 "$ARCHIVE does not look like an anytype-backup archive (no MANIFEST.txt inside)"
 fi
 
 # --- resolve target ---------------------------------------------------------------------
 
 if [[ -n "$TARGET" ]]; then
-    TARGET="$(realpath --make-parents -- "$TARGET")"
+    mkdir -p -- "$TARGET"
+    TARGET="$(realpath -- "$TARGET")"
     IN_PLACE=0
 else
     TARGET="$PROJECT_DIR"
     IN_PLACE=1
 fi
-mkdir -p -- "$TARGET"
 
 # Where the storage lands inside the target (same member name the backup used).
 STORAGE_MEMBER="$(archive_member_name "$STORAGE_DIR")"
+archive_has_member() { list_archive_tops | grep -qx -- "$1"; }
+list_archive_tops() { tar "${TAR_FLAGS[@]}" -tf "$ARCHIVE" 2>/dev/null | awk -F/ 'NF > 1 { print $1 }' | sort -u; }
+if ! archive_has_member "$STORAGE_MEMBER"; then
+    # The backup may have been made with a different (e.g. absolute, external)
+    # STORAGE_DIR: it was then archived under its basename.
+    alt="$(basename -- "$STORAGE_DIR")"
+    if [[ "$alt" != "$STORAGE_MEMBER" ]] && archive_has_member "$alt"; then
+        warn "archive stores data under '$alt' (backup was made with a different STORAGE_DIR)"
+        STORAGE_MEMBER="$alt"
+    else
+        die 1 "archive contains no storage directory matching STORAGE_DIR=$STORAGE_DIR (looked for '$STORAGE_MEMBER')"
+    fi
+fi
 TARGET_STORAGE="$TARGET/$STORAGE_MEMBER"
 
 # --- refuse to clobber a non-empty storage without --force ------------------------------
@@ -141,17 +160,17 @@ preserve() { # preserve <path>  -> <path>.pre-restore-<TS>
     fi
 }
 
-# Only preserve when we are actually going to write over it (i.e. --force or empty target).
-if [[ "$FORCE" == 1 ]] || [[ ! -d "$TARGET_STORAGE" ]]; then
-    preserve "$TARGET_STORAGE"
-    preserve "$TARGET/etc"
-    preserve "$TARGET/.env"
-fi
+# Preserve whatever we are about to overwrite. preserve() is a no-op when the
+# path does not exist (e.g. a scratch restore into an empty dir), and a
+# non-empty storage without --force was already refused above.
+preserve "$TARGET_STORAGE"
+preserve "$TARGET/etc"
+preserve "$TARGET/.env"
 
 # --- extract ------------------------------------------------------------------------------
 
 log "extracting $ARCHIVE -> $TARGET"
-if ! tar -xf "$ARCHIVE" -C "$TARGET" 2> /dev/null; then
+if ! tar "${TAR_FLAGS[@]}" -xf "$ARCHIVE" -C "$TARGET" 2> /dev/null; then
     die 1 "extraction of $ARCHIVE failed (in-place restore: stateful services are restarted by the exit trap)"
 fi
 log "extraction complete"

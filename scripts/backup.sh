@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)    DRY_RUN=1; shift ;;
         --no-stop)    NO_STOP=1; shift ;;
         --keep-days)  shift; KEEP_DAYS="${1:?--keep-days needs a number}"; shift ;;
-        -h|--help)    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)    sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)            echo "unknown argument: $1 (try --help)" >&2; exit 1 ;;
     esac
 done
@@ -58,7 +58,15 @@ fi
 
 # Free-space preflight: the archive (even compressed) plus slack must fit on
 # the filesystem that holds BACKUP_DIR. Require avail > 1.2 x apparent size.
-SIZE_BYTES="$(du -sb -- "$STORAGE_DIR" | awk '{print $1}')"
+# du exits non-zero when it cannot read part of the tree (e.g. 0600 service
+# files such as mongo's); that means the tar below would fail too, so fail
+# early with a clear hint.
+DU_ERR="$(mktemp)"
+if ! SIZE_BYTES="$(du -sb -- "$STORAGE_DIR" 2> "$DU_ERR" | awk 'END { print $1 }')"; then
+    die 1 "could not measure $STORAGE_DIR — the user running the backup must be able to read the ENTIRE storage tree (this host's mongo data is root-only, so run as root):
+$(sed 's/^/    /' "$DU_ERR" | head -n 5)"
+fi
+rm -f -- "$DU_ERR"
 AVAIL_BYTES="$(df -Pk -- "$BACKUP_DIR" | awk 'NR==2 {print $4 * 1024}')"
 REQUIRED_BYTES=$(( SIZE_BYTES + SIZE_BYTES / 5 ))
 log "storage size: $SIZE_BYTES bytes; required: $REQUIRED_BYTES bytes; available: $AVAIL_BYTES bytes"
@@ -89,9 +97,21 @@ trap cleanup_tmp EXIT
 
 # --- logical mongo dump (while the stack is still running) --------------------------
 
+# True when $MONGO_SERVICE currently has a running container.
+mongo_running() {
+    local out
+    if out="$(compose ps --status running --quiet "$MONGO_SERVICE" 2>/dev/null)"; then
+        [[ -n "$out" ]]
+    elif out="$(compose ps --filter status=running --quiet "$MONGO_SERVICE" 2>/dev/null)"; then
+        [[ -n "$out" ]]   # older compose without the --status flag
+    else
+        return 1
+    fi
+}
+
 MONGODUMP_FILE=""
 if [[ "$NO_STOP" != 1 ]]; then
-    if [[ -n "$(compose ps --status running --quiet "$MONGO_SERVICE" 2>/dev/null || true)" ]]; then
+    if mongo_running; then
         log "running logical mongo dump (mongodump --archive --gzip)..."
         if (cd -- "$PROJECT_DIR" && "$COMPOSE" exec -T "$MONGO_SERVICE" mongodump --archive --gzip) \
                 > "$TMP_DIR/mongo.archive.gz" 2> "$TMP_DIR/mongo.dump.log"; then
@@ -167,7 +187,10 @@ fi
     echo
     echo "archive members:"
     for p in "$STORAGE_DIR" "$CONFIG_DIR" "$PROJECT_DIR/.env" "$PROJECT_DIR/docker-compose.yml" "$PROJECT_DIR/docker-compose.override.yml"; do
-        [[ -e "$p" ]] && echo "  $(archive_member_name "$p")/"
+        [[ -e "$p" ]] || continue
+        suffix=""
+        [[ -d "$p" ]] && suffix="/"
+        echo "  $(archive_member_name "$p")$suffix"
     done
     [[ -n "$MONGODUMP_FILE" ]] && echo "  $MONGODUMP_FILE"
     echo "  MANIFEST.txt"
