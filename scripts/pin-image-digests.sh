@@ -16,23 +16,31 @@
 # Behavior:
 #   - Every line matching  ^[A-Za-z_][A-Za-z0-9_]*VERSION=  is considered.
 #   - The image repo for a variable is derived from docker-compose.yml lines of
-#     the form  image: "<repo>:${<VAR>}"  (comment lines are ignored).
+#     the form  image: "<repo>:${<VAR>}". Active service lines are preferred;
+#     commented-out (optional) service lines are used as a fallback, so the
+#     variables of optional services (e.g. ANYTYPE_CLI_VERSION) can be pinned
+#     too.
 #   - For each unpinned variable the digest is resolved, in order of preference:
 #       1. the image of a currently running container that matches
 #          <repo>:<tag>  (docker inspect ... RepoDigests),
-#       2. a fresh  docker pull <repo>:<tag>  and its RepoDigests,
-#       3. a registry API lookup of the manifest digest for <repo>:<tag>
-#          (ghcr.io, quay.io, docker.io, or a generic registry host).
+#       2. a registry API lookup of the manifest digest for <repo>:<tag>
+#          (ghcr.io, quay.io, docker.io, or a generic registry host) — cheap
+#          and returns the manifest-list (multi-arch index) digest,
+#       3. a fresh  docker pull <repo>:<tag>  and its RepoDigests (last
+#          resort, e.g. when the registry API is unreachable).
 #     The digest used is the manifest-list (multi-arch index) digest, so the
 #     pin stays valid regardless of the host architecture.
 #   - If the current value is a floating tag (latest/dev/nightly/main/master),
 #     the concrete version tag is resolved by
-#       a. scanning the registry tag list for a tag whose index digest equals
-#          the resolved digest,
-#       b. falling back to the image label org.opencontainers.image.version,
-#     so the pinned value keeps a human-readable, non-floating tag. If neither
-#     works, the value is pinned as <floating-tag>@sha256:<digest> and a
-#     warning is printed (check-image-pins.sh will then fail).
+#       a. scanning the registry tag list for a release tag whose index digest
+#          equals the resolved digest,
+#       b. otherwise pinning a deterministic snapshot tag
+#          <floating-tag>-<first 12 hex of the digest> (e.g.
+#          latest-ee6cf65958ee). Main-branch 'latest' builds often match no
+#          release tag, and image labels are unreliable (they may inherit the
+#          base image version, e.g. '25.10' from ubuntu:25.10), so the
+#          snapshot tag is the honest fallback. The digest is what makes the
+#          pin immutable either way.
 #   - Variables that are already pinned are left untouched: the script is
 #     idempotent, a second run produces no diff.
 #
@@ -83,14 +91,25 @@ is_pinned_value() {  # value already <tag>@sha256:<64hex>
 }
 
 # ---------------------------------------------------------------------------
-# compose: image repo for a ${VAR} (non-comment lines, "repo:${VAR}" form)
+# compose: image repo for a ${VAR} ("repo:${VAR}" form). Active (uncommented)
+# service lines are preferred; commented-out (optional) service lines are a
+# fallback, so variables of optional services (e.g. ANYTYPE_CLI_VERSION) are
+# still mappable. Matches only the exact ${VAR} / ${VAR:?...} token.
 # ---------------------------------------------------------------------------
 repo_for_var() {
-    local var="$1"
-    sed -e 's/#.*$//' "$COMPOSE_FILE" \
-        | grep -E "image:[[:space:]]*\"[^\"]*:\$\{${var}(:?[^}]*)?\}" \
-        | head -n1 \
-        | sed -E 's/.*image:[[:space:]]*"([^"]*):\$\{.*/\1/'
+    local var="$1" line repo
+    local img_re='image:[[:space:]]*"[^"]*:\$\{[A-Za-z_][A-Za-z0-9_]*'
+    local token_re="\$\{[[:space:]]*${var}(\?[^}]*)?\}[[:space:]]*\""
+
+    line=$(sed -e 's/#.*$//' "$COMPOSE_FILE" | grep -E "$img_re" | grep -E "$token_re" | head -n1 || true)
+    if [[ -z "$line" ]]; then
+        line=$(grep -E "$img_re" "$COMPOSE_FILE" | grep -E "$token_re" | head -n1 || true)
+    fi
+    [[ -n "$line" ]] || return 1
+
+    repo=$(sed -E 's/.*image:[[:space:]]*"([^"]*):\$\{.*/\1/' <<<"$line")
+    [[ -n "$repo" && "$repo" != "$line" ]] || return 1
+    printf '%s\n' "$repo"
 }
 
 # ---------------------------------------------------------------------------
@@ -256,7 +275,13 @@ while IFS= read -r line; do
         source="running container"
     fi
 
-    # 2) pull
+    # 2) registry lookup (cheap; returns the index digest without pulling)
+    if [[ -z "$digest" ]]; then
+        digest=$(registry_digest_for_tag "$repo" "$tag" || true)
+        [[ -n "$digest" ]] && source="registry lookup"
+    fi
+
+    # 3) pull (last resort, e.g. registry API unreachable)
     if [[ -z "$digest" ]]; then
         if docker pull --quiet "${repo}:${tag}" >/dev/null 2>&1; then
             rd=$(docker inspect --format '{{index .RepoDigests 0}}' "${repo}:${tag}" 2>/dev/null || true)
@@ -267,12 +292,6 @@ while IFS= read -r line; do
         fi
     fi
 
-    # 3) registry lookup
-    if [[ -z "$digest" ]]; then
-        digest=$(registry_digest_for_tag "$repo" "$tag" || true)
-        [[ -n "$digest" ]] && source="registry lookup"
-    fi
-
     if [[ -z "$digest" || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
         echo "ERROR:    $var=$value — could not resolve a digest for ${repo}:${tag}; pin manually"
         warned=$((warned + 1))
@@ -281,18 +300,15 @@ while IFS= read -r line; do
 
     new_tag="$tag"
     if is_floating_tag "$tag"; then
-        # a) registry tag whose index digest equals the resolved digest
+        # a) registry release tag whose index digest equals the resolved digest
         new_tag=$(find_concrete_tag "$repo" "$digest" || true)
-        # b) image label org.opencontainers.image.version
-        if [[ -z "$new_tag" ]]; then
-            new_tag=$(docker image inspect "${repo}:${tag}" --format \
-                '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null || true)
-            [[ -n "$new_tag" ]] && echo "note:     $var — concrete tag from image label: $new_tag"
-        fi
-        if [[ -z "$new_tag" ]]; then
-            echo "WARN:     $var — no concrete tag matches digest $digest for ${repo}:${tag}; keeping tag '$tag'"
-        else
+        if [[ -n "$new_tag" ]]; then
             echo "note:     $var — floating tag '${tag}' resolved to concrete tag '${new_tag}'"
+        else
+            # b) no release tag matches this build (main-branch builds): use a
+            #    deterministic snapshot tag; the digest is the real pin
+            new_tag="${tag}-${digest:7:12}"
+            echo "note:     $var — no release tag matches digest $digest; pinned as snapshot tag '${new_tag}'"
         fi
     fi
 
