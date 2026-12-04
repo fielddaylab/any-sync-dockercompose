@@ -105,6 +105,11 @@ make migrate    # One-off migration of file storage from MinIO to Garage (see Up
 make cleanLegacyMinio # Remove the old MinIO data kept as a backup after the migration
 ```
 
+## Operations
+
+- **Survive host reboots:** install the systemd unit that brings the stack up
+  at boot — see [ops/systemd/README.md](./ops/systemd/README.md).
+
 ## Documentation
 
 Full guides are in the [Wiki](../../wiki):
