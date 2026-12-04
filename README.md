@@ -88,6 +88,28 @@ To update service versions to the latest compatible set, run `./update-versions.
 
 Full reference: [Configuration Wiki](../../wiki/Configuration).
 
+## Backup & restore
+
+The stack persists everything to `STORAGE_DIR` (garage S3 blobs, MongoDB
+metadata, Redis) plus the generated network configs/keys in `./etc/`.
+Losing that data makes the network unjoinable, so take regular backups:
+
+```bash
+./scripts/backup.sh            # consistent cold snapshot -> ${BACKUP_DIR:-./backups}
+./scripts/restore.sh <archive> [--target DIR] [--force]
+```
+
+`backup.sh` briefly stops the stateful services (restart trap guarantees they
+come back), snapshots `STORAGE_DIR`, `etc/`, `.env` and the compose files
+plus a logical `mongodump --archive --gzip`, and verifies the archive with a
+`.sha256` checksum. Retention (`BACKUP_RETENTION_DAYS`, default 14) and an
+optional rclone off-host copy (`BACKUP_REMOTE`) are configured in `.env`.
+Restore supports in-place (with automatic preservation of the current data as
+`*.pre-restore-<ts>`) and scratch restores into a separate directory.
+
+Full decision log, restore procedures, port-clash guidance and
+troubleshooting: [docs/backup-restore.md](./docs/backup-restore.md).
+
 ## Quick Reference
 
 ```bash
